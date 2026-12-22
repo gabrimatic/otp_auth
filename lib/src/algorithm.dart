@@ -17,4 +17,13 @@ enum OTPAlgorithm {
         sha256 => crypto.sha256,
         sha512 => crypto.sha512,
       };
+
+  /// The recommended secret length in bytes.
+  ///
+  /// This is the output length of the hash, as RFC 6238 section 5.1 asks for.
+  int get keyLength => switch (this) {
+        sha1 => 20,
+        sha256 => 32,
+        sha512 => 64,
+      };
 }

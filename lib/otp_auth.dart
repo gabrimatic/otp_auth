@@ -2,7 +2,7 @@
 library;
 
 export 'src/algorithm.dart';
-export 'src/base32.dart';
-export 'src/hotp.dart';
+export 'src/base32.dart' show Base32;
+export 'src/hotp.dart' show HOTP;
 export 'src/totp.dart';
 export 'src/uri.dart';

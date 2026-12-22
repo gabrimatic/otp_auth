@@ -1,10 +1,31 @@
 ## 1.1.0
 
-* Add `TOTP.matchingStep` and `HOTP.matchingCounter`. They return which step or counter matched, so a server can reject a code that was already used.
-* Fix `OTPUri.parse` reading `SHA-256`, `HmacSHA256` and similar spellings as SHA-1, which produced wrong codes without any error.
-* An algorithm the package does not support, such as MD5, now throws a `FormatException` instead of falling back to SHA-1.
-* An empty secret now throws an `ArgumentError`. Codes made from it could be computed by anyone.
-* Fix `OTPUri.parse` splitting an issuer that contains a colon, and an empty `issuer` parameter hiding the issuer in the label.
+Changes you may notice:
+
+* `verify` accepts codes the way people type them: with spaces or hyphens, and in Persian, Arabic or full-width digits. Before, it rejected the output of `TOTP.format`. If you keep a list of used codes, store the step or counter and not the text.
+* `OTPUri.parse` throws a `FormatException` for values it cannot use, where it fell back to a default before and produced wrong codes: an unknown algorithm, `digits=eight`, `period=abc`, a parameter given twice with different values, a secret that is not Base32, and links for Steam codes.
+* `OTPUri` checks its values when you create it. `OTPUri.secret` is now in upper case without spaces and padding, and `counter` is 0 instead of null for an HOTP URI without one. An empty issuer or account is null.
+* An empty secret throws an `ArgumentError`. Codes made from it could be computed by anyone.
+* `Base32.decode` rejects data after the padding. It decoded to wrong bytes before.
+* A negative `window` throws a `RangeError`. Before, it rejected every code.
+
+New:
+
+* `TOTP.generateSecret` and `HOTP.generateSecret` create a secure random secret with the right length for the algorithm.
+* `TOTP.matchingStep` returns which time step matched. With `after`, it rejects a code that was already used.
+* `HOTP.matchingCounter` returns which counter matched. It only looks ahead, so it never accepts a used counter.
+* `TOTP.remainingAt` gives the countdown for a given time.
+* `OTPAlgorithm.keyLength` is the recommended secret length.
+* `OTPUri` objects can be compared with `==`.
+
+Fixed:
+
+* `OTPUri.parse` read `SHA-256`, `HmacSHA256` and similar spellings as SHA-1, and ignored parameter names in upper case such as `Digits`.
+* Error messages of `OTPUri.parse` could contain the whole secret, and those of `Base32.decode` one character of it.
+* `OTPUri.parse` split an issuer that contains a colon, kept a trailing slash in the account, and let an empty `issuer` parameter hide the issuer in the label.
+* `verify` with a `window` failed next to the largest possible counter.
+* TOTP rounded times before 1970 to the wrong step, and a very large `period` threw an `IntegerDivisionByZeroException`.
+* `Base32.decode` is about 7 times faster.
 
 ## 1.0.3
 

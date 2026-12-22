@@ -27,6 +27,7 @@ lib/
     ├── algorithm.dart   # OTPAlgorithm enum (SHA-1, SHA-256, SHA-512)
     ├── base32.dart      # RFC 4648 Base32 codec
     ├── hotp.dart        # RFC 4226 HOTP implementation
+    ├── input.dart       # Reads typed codes, shared limits (internal)
     ├── totp.dart        # RFC 6238 TOTP implementation
     └── uri.dart         # otpauth:// URI parser and builder
 ```

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:otp_auth/src/algorithm.dart';
+import 'package:otp_auth/src/base32.dart';
 import 'package:otp_auth/src/hotp.dart';
 
 /// Time-based One-Time Password (RFC 6238).
@@ -16,18 +17,24 @@ class TOTP {
   OTPAlgorithm get algorithm => _hotp.algorithm;
 
   /// Creates a TOTP instance from a Base32-encoded [secret].
+  ///
+  /// Throws a [FormatException] when [secret] is not Base32, and an
+  /// [ArgumentError] when it is empty.
   TOTP({
     required String secret,
     int digits = 6,
     OTPAlgorithm algorithm = OTPAlgorithm.sha1,
-    this.period = 30,
-  }) : _hotp = HOTP(secret: secret, digits: digits, algorithm: algorithm) {
-    if (period <= 0) {
-      throw ArgumentError.value(period, 'period', 'Must be positive');
-    }
-  }
+    int period = 30,
+  }) : this.fromBytes(
+          secret: Base32.decode(secret),
+          digits: digits,
+          algorithm: algorithm,
+          period: period,
+        );
 
   /// Creates a TOTP instance from raw [secret] bytes.
+  ///
+  /// Throws an [ArgumentError] when [secret] is empty.
   TOTP.fromBytes({
     required Uint8List secret,
     int digits = 6,
@@ -40,6 +47,13 @@ class TOTP {
     }
   }
 
+  /// Generates a new random secret, Base32-encoded.
+  ///
+  /// Uses the secure random source of the platform and the key length that
+  /// belongs to [algorithm], see [OTPAlgorithm.keyLength].
+  static String generateSecret({OTPAlgorithm algorithm = OTPAlgorithm.sha1}) =>
+      HOTP.generateSecret(algorithm: algorithm);
+
   /// Generates the current OTP code.
   String now() => at(DateTime.now());
 
@@ -47,27 +61,66 @@ class TOTP {
   String at(DateTime time) => _hotp.at(_stepAt(time));
 
   /// Seconds remaining until the current code expires.
-  int get remaining {
-    final seconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    return period - (seconds % period);
-  }
+  int get remaining => remainingAt(DateTime.now());
+
+  /// Seconds remaining at [time] until the code for [time] expires, from 1 to
+  /// [period].
+  ///
+  /// Use the same [time] for [at] and this method, so a code and its countdown
+  /// always belong together.
+  int remainingAt(DateTime time) => period - _secondsAt(time) % period;
 
   /// Verifies the [code] against the given [time] (or now).
   ///
   /// The [window] parameter allows [window] steps before and after
   /// the current time step to account for clock drift.
+  ///
+  /// [code] may be written the way people type it: with spaces or hyphens, and
+  /// in Persian, Arabic or full-width digits.
+  ///
+  /// This accepts the same code again until it expires. On a server, use
+  /// [matchingStep] with `after` instead.
+  ///
+  /// Throws a [RangeError] when [window] is negative.
   bool verify(String code, {DateTime? time, int window = 1}) =>
       matchingStep(code, time: time, window: window) != null;
 
   /// Returns the time step that produced [code], or null when none matches.
   ///
-  /// Checks the same steps as [verify]. Store the returned step per user and
-  /// only accept a later one next time, so a code cannot be used twice, as RFC
-  /// 6238 section 5.2 requires.
-  int? matchingStep(String code, {DateTime? time, int window = 1}) => _hotp
-      .matchingCounter(code, _stepAt(time ?? DateTime.now()), window: window);
+  /// Checks the same steps as [verify], but only those later than [after]. Pass
+  /// the last step you accepted for this user, and store the returned one, so a
+  /// code cannot be used twice, as RFC 6238 section 5.2 requires:
+  ///
+  /// ```dart
+  /// final step = totp.matchingStep(code, after: lastStep);
+  /// if (step != null) lastStep = step;
+  /// ```
+  ///
+  /// Throws a [RangeError] when [window] is negative.
+  int? matchingStep(
+    String code, {
+    DateTime? time,
+    int window = 1,
+    int? after,
+  }) {
+    RangeError.checkNotNegative(window, 'window');
+    return findCounter(
+      _hotp,
+      code,
+      _stepAt(time ?? DateTime.now()),
+      behind: window,
+      ahead: window,
+      after: after,
+    );
+  }
 
-  int _stepAt(DateTime time) => time.millisecondsSinceEpoch ~/ (period * 1000);
+  // Both round down, also before 1970, where ~/ alone would round up.
+  int _stepAt(DateTime time) => _floorDivide(_secondsAt(time), period);
+
+  static int _secondsAt(DateTime time) =>
+      _floorDivide(time.millisecondsSinceEpoch, 1000);
+
+  static int _floorDivide(int a, int b) => (a - a % b) ~/ b;
 
   /// Formats a code with a space in the middle for readability.
   ///
