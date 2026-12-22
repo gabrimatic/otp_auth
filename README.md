@@ -8,7 +8,7 @@ A Dart package for generating and verifying HOTP and TOTP one-time passwords usi
 
 ```yaml
 dependencies:
-  otp_auth: ^1.0.3
+  otp_auth: ^1.1.0
 ```
 
 ```dart
@@ -25,8 +25,8 @@ print(totp.verify('492039'));   // true if the code matches the current step, or
 
 | Class | Description |
 |---|---|
-| `TOTP` | Time-based one-time password (RFC 6238). `now()`, `at(DateTime)`, `verify()`, `remaining`, `format()`. |
-| `HOTP` | Counter-based one-time password (RFC 4226). `at(int)`, `verify()`. |
+| `TOTP` | Time-based one-time password (RFC 6238). `now()`, `at(DateTime)`, `verify()`, `matchingStep()`, `remaining`, `format()`. |
+| `HOTP` | Counter-based one-time password (RFC 4226). `at(int)`, `verify()`, `matchingCounter()`. |
 | `OTPUri` | Parses and builds `otpauth://` URIs. `parse()`, `extractSecret()`, `toTOTP()`, `toHOTP()`. |
 | `Base32` | RFC 4648 Base32 codec. `encode()`, `decode()`. |
 | `OTPAlgorithm` | `sha1`, `sha256`, `sha512`. |
@@ -71,8 +71,16 @@ final secret = OTPUri.extractSecret('otpauth://totp/...?secret=ABC123');
 ## Security notes
 
 - **Validation window.** `TOTP.verify` accepts the previous, current and next time step by default (`window: 1`). Pass `window: 0` for strict checking. `HOTP.verify` checks only the given counter by default; a nonzero `window` checks counters on both sides, so it can also accept codes for counters already used.
-- **Replay protection.** The package is stateless and never records used codes, and `verify` returns only `true` or `false`. A TOTP code stays valid for its whole window, so store the last accepted time step per user and reject any code for that step or an earlier one. For HOTP, persist the counter and move it past the accepted value after each successful check. With a `window`, compare against `at()` for each candidate step or counter to learn which one matched.
-- **Secrets.** Generate them with `Random.secure()` (at least 20 bytes for SHA-1, as RFC 4226 recommends), keep them server-side, and never log them. An `otpauth://` URI embeds the secret, so treat the URI and any QR code made from it as a secret too.
+- **Replay protection.** The package is stateless and never records used codes. A TOTP code stays valid for its whole window, so use `matchingStep()` instead of `verify()` on a server: store the step it returns per user, and reject any code whose step is not later than the stored one. For HOTP, `matchingCounter()` returns the counter to move past.
+
+  ```dart
+  final step = totp.matchingStep(code);
+  if (step != null && step > lastUsedStep) {
+    lastUsedStep = step; // save it before you let the user in
+  }
+  ```
+
+- **Secrets.** Generate them with `Random.secure()` (at least 20 bytes for SHA-1, as RFC 4226 recommends), keep them server-side, and never log them. An `otpauth://` URI embeds the secret, so treat the URI and any QR code made from it as a secret too. An empty secret throws an `ArgumentError`.
 
 ## RFC compliance
 

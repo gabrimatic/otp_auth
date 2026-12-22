@@ -28,6 +28,7 @@ class OTPUri {
   /// Counter value (HOTP only).
   final int? counter;
 
+  /// Creates the parts of an `otpauth://` URI. Use [toString] to build it.
   OTPUri({
     required this.type,
     required this.secret,
@@ -47,6 +48,9 @@ class OTPUri {
   ///
   /// Supports format:
   /// `otpauth://totp/Issuer:account?secret=BASE32&issuer=Issuer&algorithm=SHA1&digits=6&period=30`
+  ///
+  /// Throws a [FormatException] when the scheme, the type or the algorithm is
+  /// not supported, or when the secret is missing.
   static OTPUri parse(String uriString) {
     final uri = Uri.parse(uriString);
     if (uri.scheme != 'otpauth') {
@@ -58,35 +62,35 @@ class OTPUri {
       throw FormatException('Unknown OTP type: $type');
     }
 
+    final params = uri.queryParameters;
+
+    // Issuer in query overrides label prefix
+    final queryIssuer = params['issuer'] ?? '';
+    var issuer = queryIssuer.isEmpty ? null : queryIssuer;
+
     // Parse label: /Issuer:account or /account
-    String? issuer;
     String? account;
     final path = uri.path.startsWith('/') ? uri.path.substring(1) : uri.path;
     if (path.isNotEmpty) {
       final decoded = Uri.decodeComponent(path);
-      if (decoded.contains(':')) {
-        final parts = decoded.split(':');
-        issuer = parts[0].trim();
-        account = parts.sublist(1).join(':').trim();
+      if (issuer != null && decoded.startsWith('$issuer:')) {
+        // Keeps an issuer that contains a colon in one piece.
+        account = decoded.substring(issuer.length + 1).trim();
+      } else if (decoded.contains(':')) {
+        final colon = decoded.indexOf(':');
+        issuer ??= decoded.substring(0, colon).trim();
+        account = decoded.substring(colon + 1).trim();
       } else {
         account = decoded;
       }
     }
 
-    final params = uri.queryParameters;
     final secret = params['secret'] ?? '';
     if (secret.isEmpty) {
       throw const FormatException('Missing required "secret" parameter');
     }
 
-    // Issuer in query overrides label prefix
-    issuer = params['issuer'] ?? issuer;
-
-    final algorithm = switch (params['algorithm']?.toUpperCase()) {
-      'SHA256' => OTPAlgorithm.sha256,
-      'SHA512' => OTPAlgorithm.sha512,
-      _ => OTPAlgorithm.sha1,
-    };
+    final algorithm = _parseAlgorithm(params['algorithm'] ?? '');
 
     final digits = int.tryParse(params['digits'] ?? '') ?? 6;
     final period = int.tryParse(params['period'] ?? '') ?? 30;
@@ -102,6 +106,19 @@ class OTPUri {
       period: period,
       counter: counter,
     );
+  }
+
+  /// Reads `SHA256` and the other spellings in use, such as `SHA-256` and
+  /// `HmacSHA256`. A wrong guess would produce wrong codes without any error,
+  /// so an unknown algorithm throws.
+  static OTPAlgorithm _parseAlgorithm(String value) {
+    final name = value.toUpperCase().replaceAll(RegExp('[^A-Z0-9]|HMAC'), '');
+    return switch (name) {
+      '' || 'SHA1' => OTPAlgorithm.sha1,
+      'SHA256' => OTPAlgorithm.sha256,
+      'SHA512' => OTPAlgorithm.sha512,
+      _ => throw FormatException('Unsupported OTP algorithm: $value'),
+    };
   }
 
   /// Extracts just the secret from an `otpauth://` URI.

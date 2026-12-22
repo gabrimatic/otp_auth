@@ -14,20 +14,27 @@ class HOTP {
   final OTPAlgorithm algorithm;
 
   /// Creates an HOTP instance from a Base32-encoded [secret].
+  ///
+  /// Throws a [FormatException] when [secret] is not Base32, and an
+  /// [ArgumentError] when it is empty.
   HOTP({
     required String secret,
     this.digits = 6,
     this.algorithm = OTPAlgorithm.sha1,
   }) : _secret = Base32.decode(secret) {
+    _checkSecret();
     RangeError.checkValueInInterval(digits, 1, 8, 'digits');
   }
 
   /// Creates an HOTP instance from raw [secret] bytes.
+  ///
+  /// Throws an [ArgumentError] when [secret] is empty.
   HOTP.fromBytes({
     required Uint8List secret,
     this.digits = 6,
     this.algorithm = OTPAlgorithm.sha1,
   }) : _secret = Uint8List.fromList(secret) {
+    _checkSecret();
     RangeError.checkValueInInterval(digits, 1, 8, 'digits');
   }
 
@@ -67,12 +74,26 @@ class HOTP {
   ///
   /// Optionally checks [window] values before and after [counter]
   /// to account for synchronization drift.
-  bool verify(String code, int counter, {int window = 0}) {
+  bool verify(String code, int counter, {int window = 0}) =>
+      matchingCounter(code, counter, window: window) != null;
+
+  /// Returns the counter that produced [code], or null when none matches.
+  ///
+  /// Checks the same counters as [verify]. Store the returned counter and only
+  /// accept a later one next time, so a code cannot be used twice.
+  int? matchingCounter(String code, int counter, {int window = 0}) {
     final start = counter - window < 0 ? 0 : counter - window;
     for (var i = start; i <= counter + window; i++) {
-      if (_constantTimeEquals(at(i), code)) return true;
+      if (_constantTimeEquals(at(i), code)) return i;
     }
-    return false;
+    return null;
+  }
+
+  // Codes made from an empty secret can be computed by anyone.
+  void _checkSecret() {
+    if (_secret.isEmpty) {
+      throw ArgumentError('Must not be empty', 'secret');
+    }
   }
 }
 

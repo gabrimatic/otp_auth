@@ -1,3 +1,11 @@
+## 1.1.0
+
+* Add `TOTP.matchingStep` and `HOTP.matchingCounter`. They return which step or counter matched, so a server can reject a code that was already used.
+* Fix `OTPUri.parse` reading `SHA-256`, `HmacSHA256` and similar spellings as SHA-1, which produced wrong codes without any error.
+* An algorithm the package does not support, such as MD5, now throws a `FormatException` instead of falling back to SHA-1.
+* An empty secret now throws an `ArgumentError`. Codes made from it could be computed by anyone.
+* Fix `OTPUri.parse` splitting an issuer that contains a colon, and an empty `issuer` parameter hiding the issuer in the label.
+
 ## 1.0.3
 
 * fix: HOTP/TOTP generation and verification threw on web because of ByteData.setInt64.

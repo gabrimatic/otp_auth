@@ -44,10 +44,7 @@ class TOTP {
   String now() => at(DateTime.now());
 
   /// Generates the OTP code for the given [time].
-  String at(DateTime time) {
-    final counter = time.millisecondsSinceEpoch ~/ (period * 1000);
-    return _hotp.at(counter);
-  }
+  String at(DateTime time) => _hotp.at(_stepAt(time));
 
   /// Seconds remaining until the current code expires.
   int get remaining {
@@ -59,11 +56,18 @@ class TOTP {
   ///
   /// The [window] parameter allows [window] steps before and after
   /// the current time step to account for clock drift.
-  bool verify(String code, {DateTime? time, int window = 1}) {
-    time ??= DateTime.now();
-    final counter = time.millisecondsSinceEpoch ~/ (period * 1000);
-    return _hotp.verify(code, counter, window: window);
-  }
+  bool verify(String code, {DateTime? time, int window = 1}) =>
+      matchingStep(code, time: time, window: window) != null;
+
+  /// Returns the time step that produced [code], or null when none matches.
+  ///
+  /// Checks the same steps as [verify]. Store the returned step per user and
+  /// only accept a later one next time, so a code cannot be used twice, as RFC
+  /// 6238 section 5.2 requires.
+  int? matchingStep(String code, {DateTime? time, int window = 1}) => _hotp
+      .matchingCounter(code, _stepAt(time ?? DateTime.now()), window: window);
+
+  int _stepAt(DateTime time) => time.millisecondsSinceEpoch ~/ (period * 1000);
 
   /// Formats a code with a space in the middle for readability.
   ///
