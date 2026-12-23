@@ -58,7 +58,23 @@ class TOTP {
   String now() => at(DateTime.now());
 
   /// Generates the OTP code for the given [time].
-  String at(DateTime time) => _hotp.at(_stepAt(time));
+  String at(DateTime time) => _hotp.at(stepAt(time));
+
+  /// The number of the time step at [time], counted from 1970.
+  ///
+  /// The difference between [matchingStep] and this step is how far the clock
+  /// of the person's phone is off, in periods.
+  int stepAt(DateTime time) => _floorDivide(_secondsAt(time), period);
+
+  /// The moment the code for [time] stops being the current one.
+  ///
+  /// Schedule the next refresh of an authenticator screen with it.
+  /// [remainingAt] gives whole seconds, which is right for a countdown and up
+  /// to a second late for a timer.
+  DateTime expiresAt(DateTime time) => DateTime.fromMillisecondsSinceEpoch(
+        (stepAt(time) + 1) * period * 1000,
+        isUtc: time.isUtc,
+      );
 
   /// Seconds remaining until the current code expires.
   int get remaining => remainingAt(DateTime.now());
@@ -107,15 +123,14 @@ class TOTP {
     return findCounter(
       _hotp,
       code,
-      _stepAt(time ?? DateTime.now()),
+      stepAt(time ?? DateTime.now()),
       behind: window,
       ahead: window,
       after: after,
     );
   }
 
-  // Both round down, also before 1970, where ~/ alone would round up.
-  int _stepAt(DateTime time) => _floorDivide(_secondsAt(time), period);
+  // Rounds down, also before 1970, where ~/ alone would round up.
 
   static int _secondsAt(DateTime time) =>
       _floorDivide(time.millisecondsSinceEpoch, 1000);

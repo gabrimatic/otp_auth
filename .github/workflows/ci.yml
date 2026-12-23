@@ -49,3 +49,4 @@ jobs:
           sdk: stable
       - run: dart pub get
       - run: dart test -p chrome
+      - run: dart test -p chrome -c dart2wasm

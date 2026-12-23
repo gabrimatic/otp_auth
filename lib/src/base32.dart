@@ -83,10 +83,10 @@ class Base32 {
 /// separators and padding.
 ///
 /// Throws a [FormatException] when [secret] is not Base32, and an
-/// [ArgumentError] when it is empty.
+/// [ArgumentError] when it is empty or too short for a single byte.
 String normalizeSecret(String secret) {
   if (Base32.decode(secret).isEmpty) {
-    throw ArgumentError('Must not be empty', 'secret');
+    throw ArgumentError('Is empty or too short', 'secret');
   }
   return String.fromCharCodes(
     secret.codeUnits.where((c) => c != Base32._padding && !isSeparator(c)),

@@ -1,6 +1,6 @@
 name: otp_auth
 description: A Dart package for generating and verifying HOTP and TOTP one-time passwords using RFC 4226 and RFC 6238.
-version: 1.1.0
+version: 1.2.0
 homepage: https://gabrimatic.info
 repository: https://github.com/gabrimatic/otp_auth
 issue_tracker: https://github.com/gabrimatic/otp_auth/issues
@@ -10,6 +10,9 @@ topics:
   - hotp
   - authenticator
   - two-factor-auth
+screenshots:
+  - description: A QR code, the current code with its countdown, and the same code accepted in five spellings.
+    path: assets/hero.png
 funding:
   - https://www.buymeacoffee.com/gabrimatic
 

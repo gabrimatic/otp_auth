@@ -145,7 +145,7 @@ void main() {
         expect(() => hotp.at(9007199254740992), throwsA(isA<RangeError>()));
         expect(() => hotp.at(-9007199254740992), throwsA(isA<RangeError>()));
       },
-      testOn: 'browser',
+      testOn: 'dart2js',
     );
   });
 }

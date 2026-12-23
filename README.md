@@ -1,10 +1,18 @@
 # otp_auth
 
-[![pub package](https://img.shields.io/pub/v/otp_auth.svg)](https://pub.dev/packages/otp_auth) [![likes](https://img.shields.io/pub/likes/otp_auth)](https://pub.dev/packages/otp_auth/score) [![downloads](https://img.shields.io/pub/dm/otp_auth)](https://pub.dev/packages/otp_auth/score) [![pub points](https://img.shields.io/pub/points/otp_auth)](https://pub.dev/packages/otp_auth/score) [![CI](https://github.com/gabrimatic/otp_auth/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrimatic/otp_auth/actions/workflows/ci.yml)
+[![pub package](https://img.shields.io/pub/v/otp_auth.svg)](https://pub.dev/packages/otp_auth)
+[![CI](https://github.com/gabrimatic/otp_auth/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrimatic/otp_auth/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/gabrimatic/otp_auth/blob/master/LICENSE)
 
-Generates and checks the 6-digit codes of authenticator apps, in pure Dart. Use it to add two-factor login to a server, or to build an authenticator app.
+**Authenticator codes in pure Dart: add two-factor login to your server, or build your own authenticator app.**
 
-It covers TOTP (RFC 6238), HOTP (RFC 4226), and the `otpauth://` URIs in QR codes, and runs on every platform, web included.
+It covers TOTP (RFC 6238), HOTP (RFC 4226), and the `otpauth://` URIs in QR codes. It works with Google Authenticator, 1Password, Authy, and other apps that follow these standards.
+
+<p align="center">
+  <img src="https://github.com/gabrimatic/otp_auth/raw/master/assets/hero.png" width="860" alt="A QR code for an account, the six-digit code with 22 seconds left, and the same code accepted with spaces, a hyphen, and Persian and Arabic digits">
+</p>
+
+[Server login](#two-factor-login-on-a-server) · [Authenticator app](#authenticator-app) · [Counter-based codes](#counter-based-codes-hotp) · [Options](#options) · [Security](#security)
 
 ## Quick start
 
@@ -18,102 +26,117 @@ dart pub add otp_auth
 import 'package:otp_auth/otp_auth.dart';
 
 final totp = TOTP(secret: 'JBSWY3DPEHPK3PXP');
-print(totp.now());              // e.g. '492039'
-print(TOTP.format(totp.now())); // e.g. '492 039'
-print(totp.remaining);          // seconds until expiry
-print(totp.verify('492 039'));  // true for the current step, or one step either side
+
+totp.now();             // '492039'
+totp.verify('492 039'); // true
 ```
+
+`verify()` accepts the same code again until it expires. For a login, use `matchingStep()` as shown below.
 
 ## Two-factor login on a server
 
-Create a secret for the user and show the URI as a QR code:
+### 1. Create a secret
 
 ```dart
-final secret = TOTP.generateSecret(); // 160 random bits
+final secret = TOTP.generateSecret();
 final uri = OTPUri(
   type: 'totp',
   secret: secret,
   issuer: 'My App',
-  account: 'user@example.com',
+  account: 'sara@example.com',
 ).toString();
 ```
 
-Check a code, and make sure it works only once:
+Show `uri` as a QR code, and `secret` as text for people who cannot scan it. Store the secret encrypted, because you need the original to check codes. Keep two-factor login off for now.
+
+### 2. Confirm the app
+
+Ask for a first code, so nobody locks themselves out with a QR code they never scanned:
 
 ```dart
-final step = TOTP(secret: secret).matchingStep(code, after: user.lastStep);
-if (step == null) return false; // wrong, expired or already used
-
-user.lastStep = step; // save it in the same transaction, before you let the user in
-return true;
+final step = TOTP(secret: secret).matchingStep(code);
 ```
 
-Codes are accepted the way people type them: `492039`, `492 039`, `492-039`, and `۴۹۲۰۳۹` or `٤٩٢٠٣٩` from a Persian or Arabic keyboard.
+If `step` is not null, turn two-factor login on and save `step` as the last used step.
 
-Keep the default algorithm, digits and period unless you control the authenticator app. Some apps ignore these settings in the QR code and would show wrong codes.
-
-## QR codes and `otpauth://` URIs
+### 3. Check a login
 
 ```dart
-final uri = OTPUri.parse(
-  'otpauth://totp/GitHub:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub',
-);
-print(uri.issuer);  // 'GitHub'
-print(uri.account); // 'user@example.com'
+final step = TOTP(secret: secret).matchingStep(code, after: lastStep);
+if (step == null) return false; // wrong, expired, or already used
+```
 
+Then save the step only if it is still newer than the stored one. Two requests with the same code can arrive at the same moment, and this lets only one of them in:
+
+```sql
+UPDATE users SET last_step = :step
+WHERE id = :id AND last_step < :step
+```
+
+The login is valid when this changed one row.
+
+### 4. Plan for a lost phone
+
+Give out a few single-use backup codes in step 2, and store only their hashes. Decide how support resets two-factor login before the first person asks.
+
+## Authenticator app
+
+Read the QR code, then show the code and its countdown:
+
+```dart
+final uri = OTPUri.parse(scannedText);
 final totp = uri.toTOTP();
-print(totp.now());
+final now = DateTime.now();
 
-// Extract just the secret from any otpauth:// URI
-final secret = OTPUri.extractSecret('otpauth://totp/me?secret=JBSWY3DPEHPK3PXP');
+print(uri.issuer);                   // My App
+print(uri.account);                  // sara@example.com
+print(TOTP.format(totp.at(now)));    // 492 039
+print(totp.remainingAt(now));        // 22, for the countdown
+print(totp.expiresAt(now));          // when to show the next code
 ```
 
-`parse()` throws a `FormatException` when a value cannot be used, for example an unknown algorithm or `digits=eight`. Guessing a default there would show wrong codes without any error. Missing or empty parameters get the defaults of the format, and an HOTP URI without a counter starts at 0.
+`parse()` throws a `FormatException` for a value it cannot use, such as an unknown algorithm or `digits=eight`. A guess there would show wrong codes without any error. The message never contains the secret, so you can log it.
 
-The message never contains the secret, so it is safe to log. `toString()` builds the URI and does contain it.
+`OTPUri.toString()` and `OTPUri.secret` do contain the secret.
 
-## API
+## Counter-based codes (HOTP)
 
-| Class | Description |
-|---|---|
-| `TOTP` | Time-based one-time password (RFC 6238). `now()`, `at(DateTime)`, `verify()`, `matchingStep()`, `remaining`, `remainingAt(DateTime)`, `format()`, `generateSecret()`. |
-| `HOTP` | Counter-based one-time password (RFC 4226). `at(int)`, `verify()`, `matchingCounter()`, `generateSecret()`. |
-| `OTPUri` | Parses and builds `otpauth://` URIs. `parse()`, `toString()`, `extractSecret()`, `toTOTP()`, `toHOTP()`. |
-| `Base32` | RFC 4648 Base32 codec. `encode()`, `decode()`. |
-| `OTPAlgorithm` | `sha1`, `sha256`, `sha512`. |
+A hardware token counts its button presses. Pass the next counter you expect, and look a few ahead for presses that never reached you:
 
-## Parameters
+```dart
+final hotp = HOTP(secret: secret);
+final counter = hotp.matchingCounter(code, nextCounter, lookAhead: 5);
 
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `secret` | `String` | required | Base32-encoded shared secret |
-| `digits` | `int` | `6` | Length of the code, 1 to 8 |
-| `algorithm` | `OTPAlgorithm` | `sha1` | Hash algorithm |
-| `period` | `int` | `30` | Time step in seconds, `TOTP` only |
+if (counter != null) nextCounter = counter + 1; // save it like the step above
+```
 
-If you have the secret as bytes, use `TOTP.fromBytes` or `HOTP.fromBytes`.
+## Options
 
-## Security notes
+| Option | Default | What it does |
+| --- | --- | --- |
+| `secret` | required | The shared secret in Base32. For raw bytes, use `TOTP.fromBytes` or `HOTP.fromBytes`. |
+| `digits` | `6` | Length of the code, up to 8. RFC 4226 asks for at least 6. |
+| `algorithm` | `OTPAlgorithm.sha1` | `sha1`, `sha256`, or `sha512`. |
+| `period` | `30` | Seconds per code, `TOTP` only. |
+| `window` | `1` | How many codes before and after the current one `verify()` and `matchingStep()` accept, for phones with a wrong clock. |
 
-- **Replay protection.** A TOTP code stays valid for its whole window, and `verify()` accepts it every time. On a server, use `matchingStep()` with `after` as shown above. If you keep a list of used codes instead, store the step and not the text, because `492039` and `492 039` are the same code.
-- **HOTP counters.** Pass the next expected counter to `matchingCounter()` and store the returned counter plus 1. `lookAhead` finds a token that got ahead of the server. Unlike `verify()` with a `window`, it never accepts a counter from the past.
-- **Validation window.** `TOTP.verify` and `matchingStep` accept the previous, current and next time step by default (`window: 1`). Pass `window: 0` for strict checking. Every extra step is one more code that a guess can hit.
-- **Rate limits.** A 6-digit code has only a million values. Limit the attempts per account, as RFC 4226 section 7.3 asks for.
-- **Secrets.** `generateSecret()` uses the secure random source of the platform and the key length for the algorithm. Keep secrets server-side and never log them. An `otpauth://` URI embeds the secret, so treat the URI and any QR code made from it as a secret too. An empty secret throws an `ArgumentError`.
+Keep `digits`, `algorithm`, and `period` at their defaults unless you control the authenticator app. Some apps ignore them in the QR code and show wrong codes.
 
-## Standards
+Codes are read the way people type them: `492039`, `492 039`, `492-039`, `۴۹۲۰۳۹`, and `٤٩٢٠٣٩` are the same code.
 
-| Standard | Title |
-|---|---|
-| [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226) | HOTP: An HMAC-Based One-Time Password Algorithm |
-| [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) | TOTP: Time-Based One-Time Password Algorithm |
-| [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648) | Base16, Base32, and Base64 Data Encodings |
-| [Key URI format](https://github.com/google/google-authenticator/wiki/Key-Uri-Format) | `otpauth://` URIs, as used by Google Authenticator |
+## Security
 
-Validated against official test vectors from RFC 4226 Appendix D and RFC 6238 Appendix B.
+- **Limit the attempts.** A 6-digit code has a million values. Count failures per account and across sessions, and slow down or lock after a few (RFC 4226, section 7.3).
+- **Keep the window small.** Every extra step is one more code that a guess can hit.
+- **Protect the secret.** Store it encrypted, never log it, and treat the QR code like a password. An empty secret throws an `ArgumentError`.
+- **Compare steps, not text.** If you keep a list of used codes, store the step. The same code can be typed in many ways.
 
-## Author
+The codes match the test vectors of RFC 4226 and RFC 6238 on the Dart VM, in JavaScript, and in WebAssembly. To report a vulnerability: [security policy](https://github.com/gabrimatic/otp_auth/security/policy).
 
-[Soroush Yousefpour](https://gabrimatic.info)
+## Links
 
-<a href="https://www.buymeacoffee.com/gabrimatic" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" width="200"></a>
+[Example](https://github.com/gabrimatic/otp_auth/tree/master/example) · [API reference](https://pub.dev/documentation/otp_auth/latest/) · [Changelog](https://pub.dev/packages/otp_auth/changelog) · [Issues](https://github.com/gabrimatic/otp_auth/issues)
+
+Created by [Soroush Yousefpour](https://gabrimatic.info)
+
+<a href="https://www.buymeacoffee.com/gabrimatic"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy me a coffee" width="170" height="39"></a>

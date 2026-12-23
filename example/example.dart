@@ -21,7 +21,7 @@ void main() {
   // Verify a code (allows 1 step of clock drift)
   print('Valid: ${totp.verify(code)}');
 
-  // On a server, remember the step so a code works only once
+  // On a server, save the step so a code works only once
   final step = totp.matchingStep(code);
   print('Used step: $step');
   print('Same code again: ${totp.matchingStep(code, after: step)}'); // null

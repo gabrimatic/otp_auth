@@ -103,13 +103,22 @@ class OTPUri {
     }
 
     final (labelIssuer, account) = _parseLabel(uri.path, params['issuer']);
+    var issuer = params['issuer'] ?? labelIssuer;
+
+    // A query reads + as a space, so "Disney+" arrives there as "Disney". The
+    // label still has the full name.
+    if (labelIssuer != null &&
+        labelIssuer.endsWith('+') &&
+        labelIssuer.replaceAll('+', ' ').trimRight() == issuer) {
+      issuer = labelIssuer;
+    }
 
     return OTPUri(
       type: type,
       secret: secret,
       account: account,
       // Issuer in query overrides label prefix
-      issuer: params['issuer'] ?? labelIssuer,
+      issuer: issuer,
       algorithm: _parseAlgorithm(params['algorithm']),
       digits: _parseInt(params, 'digits', min: 1, max: 8) ?? 6,
       // Each of these belongs to one type and is ignored for the other.
@@ -244,7 +253,8 @@ class OTPUri {
 
   /// Creates an [HOTP] instance from this URI.
   ///
-  /// [counter] is the counter to start with.
+  /// The first code belongs to the [counter] of this URI:
+  /// `uri.toHOTP().at(uri.counter!)`.
   ///
   /// Throws if [type] is not `'hotp'`.
   HOTP toHOTP() {
@@ -259,9 +269,14 @@ class OTPUri {
   /// The result contains the secret, so do not log it.
   @override
   String toString() {
-    final label = issuer != null && account != null
-        ? '${Uri.encodeComponent(issuer!)}:${Uri.encodeComponent(account!)}'
-        : Uri.encodeComponent(account ?? '');
+    // Apps split the label at its first colon, so an issuer that contains one
+    // is only written as a parameter.
+    final prefix = issuer != null &&
+            account != null &&
+            (!issuer!.contains(':') || account!.contains(':'))
+        ? '${Uri.encodeComponent(issuer!)}:'
+        : '';
+    final label = '$prefix${Uri.encodeComponent(account ?? '')}';
 
     final params = <String, String>{
       'secret': secret,

@@ -9,7 +9,9 @@ import 'package:otp_auth/src/input.dart';
 class HOTP {
   final Hmac _hmac;
 
-  /// Number of digits in the generated code.
+  /// Number of digits in the generated code, 1 to 8.
+  ///
+  /// RFC 4226 asks for at least 6. Shorter codes are easy to guess.
   final int digits;
 
   /// Hash algorithm used.
@@ -39,7 +41,7 @@ class HOTP {
   }) : _hmac = Hmac(algorithm.hash, secret) {
     // Codes made from an empty secret can be computed by anyone.
     if (secret.isEmpty) {
-      throw ArgumentError('Must not be empty', 'secret');
+      throw ArgumentError('Is empty or too short', 'secret');
     }
     RangeError.checkValueInInterval(digits, 1, 8, 'digits');
   }
@@ -60,13 +62,14 @@ class HOTP {
   /// Generates the OTP for the given [counter].
   ///
   /// The counter is encoded as an 8-byte big-endian value (RFC 4226).
-  /// On the web, integers are only exact up to 2^53 - 1, so a [counter]
-  /// outside -(2^53 - 1) to 2^53 - 1 throws a [RangeError] there.
+  /// Compiled to JavaScript, integers are only exact up to 2^53 - 1, so a
+  /// [counter] outside -(2^53 - 1) to 2^53 - 1 throws a [RangeError] there. The
+  /// VM and WebAssembly take every integer.
   String at(int counter) {
     _checkCounter(counter);
-    // Two 32-bit halves instead of setInt64, which the web does not support.
+    // Two 32-bit halves instead of setInt64, which JavaScript does not have.
     // Division and modulo, not shifts: bitwise operators truncate to 32 bits
-    // on the web. Same bytes as setInt64 for every counter.
+    // there. Same bytes as setInt64 for every counter.
     final low = counter % _twoPow32;
     final high = (counter - low) ~/ _twoPow32;
     final counterBytes = ByteData(8)
@@ -86,17 +89,22 @@ class HOTP {
 
   /// Verifies the [code] against the given [counter].
   ///
-  /// Optionally checks [window] values before and after [counter]
-  /// to account for synchronization drift. Counters below 0 are skipped.
+  /// [window] also checks that many counters before and after [counter]. The
+  /// ones before it were already used, so a used code passes again. Use
+  /// [matchingCounter] with `lookAhead` instead, which only looks ahead as
+  /// RFC 4226 section 7.4 describes.
   ///
   /// [code] may be written the way people type it: with spaces or hyphens, and
   /// in Persian, Arabic or full-width digits.
   ///
-  /// On a server, prefer [matchingCounter]. It never looks back, so it does not
-  /// accept a counter that was already used.
-  ///
   /// Throws a [RangeError] when [window] is negative.
-  bool verify(String code, int counter, {int window = 0}) {
+  bool verify(
+    String code,
+    int counter, {
+    @Deprecated('Accepts counters that were already used. '
+        'Use matchingCounter with lookAhead instead.')
+    int window = 0,
+  }) {
     RangeError.checkNotNegative(window, 'window');
     return findCounter(this, code, counter, behind: window, ahead: window) !=
         null;
@@ -170,13 +178,14 @@ const _powersOfTen = [
   100000000,
 ];
 const _twoPow32 = 0x100000000;
-const _isWeb = identical(0, 0.0);
+const _isJavaScript = identical(0, 0.0);
 
-// The web cannot write 2^63 - 1 as a literal, so it is computed.
-const _maxCounter = _isWeb ? maxSafeInteger : -1 >>> 1;
+// JavaScript cannot write 2^63 - 1 as a literal, so it is computed.
+const _maxCounter = _isJavaScript ? maxSafeInteger : -1 >>> 1;
 
 void _checkCounter(int counter) {
-  if (_isWeb && (counter > maxSafeInteger || counter < -maxSafeInteger)) {
+  if (_isJavaScript &&
+      (counter > maxSafeInteger || counter < -maxSafeInteger)) {
     throw RangeError.range(counter, -maxSafeInteger, maxSafeInteger, 'counter');
   }
 }
