@@ -1,14 +1,17 @@
 # otp_auth
 
-A Dart package for generating and verifying HOTP and TOTP one-time passwords using RFC 4226 and RFC 6238.
-
 [![pub package](https://img.shields.io/pub/v/otp_auth.svg)](https://pub.dev/packages/otp_auth) [![likes](https://img.shields.io/pub/likes/otp_auth)](https://pub.dev/packages/otp_auth/score) [![downloads](https://img.shields.io/pub/dm/otp_auth)](https://pub.dev/packages/otp_auth/score) [![pub points](https://img.shields.io/pub/points/otp_auth)](https://pub.dev/packages/otp_auth/score) [![CI](https://github.com/gabrimatic/otp_auth/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrimatic/otp_auth/actions/workflows/ci.yml)
+
+Generates and checks the 6-digit codes of authenticator apps, in pure Dart. Use it to add two-factor login to a server, or to build an authenticator app.
+
+It covers TOTP (RFC 6238), HOTP (RFC 4226), and the `otpauth://` URIs in QR codes, and runs on every platform, web included.
 
 ## Quick start
 
-```yaml
-dependencies:
-  otp_auth: ^1.1.0
+Requirements: **Dart >= 3.4**.
+
+```sh
+dart pub add otp_auth
 ```
 
 ```dart
@@ -21,17 +24,7 @@ print(totp.remaining);          // seconds until expiry
 print(totp.verify('492 039'));  // true for the current step, or one step either side
 ```
 
-## API
-
-| Class | Description |
-|---|---|
-| `TOTP` | Time-based one-time password (RFC 6238). `now()`, `at(DateTime)`, `verify()`, `matchingStep()`, `remaining`, `remainingAt(DateTime)`, `format()`, `generateSecret()`. |
-| `HOTP` | Counter-based one-time password (RFC 4226). `at(int)`, `verify()`, `matchingCounter()`, `generateSecret()`. |
-| `OTPUri` | Parses and builds `otpauth://` URIs. `parse()`, `toString()`, `extractSecret()`, `toTOTP()`, `toHOTP()`. |
-| `Base32` | RFC 4648 Base32 codec. `encode()`, `decode()`. |
-| `OTPAlgorithm` | `sha1`, `sha256`, `sha512`. |
-
-## Add two-factor login to your server
+## Two-factor login on a server
 
 Create a secret for the user and show the URI as a QR code:
 
@@ -59,28 +52,7 @@ Codes are accepted the way people type them: `492039`, `492 039`, `492-039`, and
 
 Keep the default algorithm, digits and period unless you control the authenticator app. Some apps ignore these settings in the QR code and would show wrong codes.
 
-## Parameters
-
-### TOTP
-
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `secret` | `String` | required | Base32-encoded shared secret |
-| `digits` | `int` | `6` | Number of digits in the output code |
-| `algorithm` | `OTPAlgorithm` | `sha1` | Hash algorithm |
-| `period` | `int` | `30` | Time step in seconds |
-
-### HOTP
-
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `secret` | `String` | required | Base32-encoded shared secret |
-| `digits` | `int` | `6` | Number of digits in the output code |
-| `algorithm` | `OTPAlgorithm` | `sha1` | Hash algorithm |
-
-`digits` can be 1 to 8. Both `TOTP` and `HOTP` accept raw bytes via `.fromBytes(secret: Uint8List)`.
-
-## URI parsing
+## QR codes and `otpauth://` URIs
 
 ```dart
 final uri = OTPUri.parse(
@@ -100,6 +72,27 @@ final secret = OTPUri.extractSecret('otpauth://totp/me?secret=JBSWY3DPEHPK3PXP')
 
 The message never contains the secret, so it is safe to log. `toString()` builds the URI and does contain it.
 
+## API
+
+| Class | Description |
+|---|---|
+| `TOTP` | Time-based one-time password (RFC 6238). `now()`, `at(DateTime)`, `verify()`, `matchingStep()`, `remaining`, `remainingAt(DateTime)`, `format()`, `generateSecret()`. |
+| `HOTP` | Counter-based one-time password (RFC 4226). `at(int)`, `verify()`, `matchingCounter()`, `generateSecret()`. |
+| `OTPUri` | Parses and builds `otpauth://` URIs. `parse()`, `toString()`, `extractSecret()`, `toTOTP()`, `toHOTP()`. |
+| `Base32` | RFC 4648 Base32 codec. `encode()`, `decode()`. |
+| `OTPAlgorithm` | `sha1`, `sha256`, `sha512`. |
+
+## Parameters
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `secret` | `String` | required | Base32-encoded shared secret |
+| `digits` | `int` | `6` | Length of the code, 1 to 8 |
+| `algorithm` | `OTPAlgorithm` | `sha1` | Hash algorithm |
+| `period` | `int` | `30` | Time step in seconds, `TOTP` only |
+
+If you have the secret as bytes, use `TOTP.fromBytes` or `HOTP.fromBytes`.
+
 ## Security notes
 
 - **Replay protection.** A TOTP code stays valid for its whole window, and `verify()` accepts it every time. On a server, use `matchingStep()` with `after` as shown above. If you keep a list of used codes instead, store the step and not the text, because `492039` and `492 039` are the same code.
@@ -108,7 +101,7 @@ The message never contains the secret, so it is safe to log. `toString()` builds
 - **Rate limits.** A 6-digit code has only a million values. Limit the attempts per account, as RFC 4226 section 7.3 asks for.
 - **Secrets.** `generateSecret()` uses the secure random source of the platform and the key length for the algorithm. Keep secrets server-side and never log them. An `otpauth://` URI embeds the secret, so treat the URI and any QR code made from it as a secret too. An empty secret throws an `ArgumentError`.
 
-## RFC compliance
+## Standards
 
 | Standard | Title |
 |---|---|
@@ -118,10 +111,6 @@ The message never contains the secret, so it is safe to log. `toString()` builds
 | [Key URI format](https://github.com/google/google-authenticator/wiki/Key-Uri-Format) | `otpauth://` URIs, as used by Google Authenticator |
 
 Validated against official test vectors from RFC 4226 Appendix D and RFC 6238 Appendix B.
-
-## Requirements
-
-Dart SDK 3.4 or later.
 
 ## Author
 
