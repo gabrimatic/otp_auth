@@ -2,7 +2,7 @@
 
 New:
 
-* `TOTP.stepAt` gives the number of a time step, to see how far the clock of a phone is off.
+* `TOTP.stepAt` gives the number of a time step, to see how far the clock of a phone is off or how late a code arrived.
 * `TOTP.expiresAt` gives the exact moment a code ends, to refresh an authenticator screen on time.
 
 Changed:
@@ -13,11 +13,14 @@ Fixed:
 
 * `OTPUri` with a colon in the issuer built a QR code that apps split at the wrong place. The issuer is now only written as a parameter in that case.
 * `OTPUri.parse` lost the plus of issuers such as `Disney+`.
+* Errors of `OTPUri.parse` could contain a secret when the text had several URIs. They only name the parameter now, and text with several lines is refused.
+* `OTPUri.parse` refuses a `period` of more than a year.
+* `verify` and `Base32.decode` skip the Arabic letter mark, as they do with other invisible characters.
 * The error for a secret that is too short said that it is empty.
 
 Docs:
 
-* The README is now a complete guide to two-factor login, from the first QR code to a lost phone. The earlier example did not stop two requests with the same code at the same moment. If you built on it, add the conditional update from step 3.
+* The README is now a complete guide to two-factor login, from the first QR code to a lost phone. The earlier example did not stop two requests with the same code at the same moment. If you built on it, use the conditional update from step 3. It also works for accounts without a saved step.
 
 ## 1.1.0
 

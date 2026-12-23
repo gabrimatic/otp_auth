@@ -62,8 +62,8 @@ class TOTP {
 
   /// The number of the time step at [time], counted from 1970.
   ///
-  /// The difference between [matchingStep] and this step is how far the clock
-  /// of the person's phone is off, in periods.
+  /// The difference between [matchingStep] and this step tells how far the
+  /// clock of a phone is off, or how late the code arrived, in periods.
   int stepAt(DateTime time) => _floorDivide(_secondsAt(time), period);
 
   /// The moment the code for [time] stops being the current one.
@@ -111,6 +111,10 @@ class TOTP {
   /// final step = totp.matchingStep(code, after: lastStep);
   /// if (step != null) lastStep = step;
   /// ```
+  ///
+  /// On a server, save it in one database update that only succeeds while the
+  /// stored step is older. Otherwise two requests with the same code at the
+  /// same moment both pass.
   ///
   /// Throws a [RangeError] when [window] is negative.
   int? matchingStep(

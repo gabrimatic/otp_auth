@@ -124,6 +124,10 @@ class HOTP {
   /// if (counter != null) nextCounter = counter + 1;
   /// ```
   ///
+  /// On a server, save it in one database update that only succeeds while the
+  /// stored counter is not newer. Otherwise two requests with the same code at
+  /// the same moment both pass.
+  ///
   /// Keep [lookAhead] small, because each extra counter is one more code that
   /// a guess can hit. Reads [code] like [verify] does.
   ///

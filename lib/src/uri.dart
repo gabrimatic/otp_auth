@@ -74,11 +74,17 @@ class OTPUri {
   /// A value that cannot be used throws a [FormatException], because a guess
   /// would produce wrong codes without any error. This covers an unknown
   /// algorithm, digits outside 1 to 8, a period or counter that is not a
-  /// number, a parameter given twice with different values, and links for Steam
-  /// codes. The exception never contains the secret.
+  /// number, a period of more than a year, a parameter given twice with
+  /// different values, more than one line of text, and links for Steam codes.
+  /// The exception only names the parameter and never repeats the input, which
+  /// contains the secret.
   static OTPUri parse(String uriString) {
     // The message of Uri.parse quotes the whole URI, with the secret in it.
-    final uri = Uri.tryParse(uriString.trim());
+    final text = uriString.trim();
+    if (text.contains(RegExp(r'[\r\n]'))) {
+      throw const FormatException('More than one line, expected one URI');
+    }
+    final uri = Uri.tryParse(text);
     if (uri == null || uri.scheme != 'otpauth') {
       throw const FormatException('Not an otpauth:// URI');
     }
@@ -102,16 +108,18 @@ class OTPUri {
       throw const FormatException('Steam codes are not supported');
     }
 
-    final (labelIssuer, account) = _parseLabel(uri.path, params['issuer']);
-    var issuer = params['issuer'] ?? labelIssuer;
+    var issuer = params['issuer'];
+    final (labelIssuer, account) = _parseLabel(uri.path, issuer?.trim());
 
-    // A query reads + as a space, so "Disney+" arrives there as "Disney". The
-    // label still has the full name.
-    if (labelIssuer != null &&
-        labelIssuer.endsWith('+') &&
-        labelIssuer.replaceAll('+', ' ').trimRight() == issuer) {
+    // A query reads + as a space, so "Disney+" arrives there as "Disney ". A
+    // space at the end or next to another one gives it away, and the label
+    // still has the full name.
+    if (issuer != null &&
+        issuer != issuer.trim().replaceAll(RegExp(' +'), ' ') &&
+        labelIssuer?.replaceAll('+', ' ') == issuer) {
       issuer = labelIssuer;
     }
+    issuer ??= labelIssuer;
 
     return OTPUri(
       type: type,
@@ -122,7 +130,9 @@ class OTPUri {
       algorithm: _parseAlgorithm(params['algorithm']),
       digits: _parseInt(params, 'digits', min: 1, max: 8) ?? 6,
       // Each of these belongs to one type and is ignored for the other.
-      period: type == 'totp' ? _parseInt(params, 'period', min: 1) ?? 30 : 30,
+      period: type == 'totp'
+          ? _parseInt(params, 'period', min: 1, max: _maxPeriod) ?? 30
+          : 30,
       counter: type == 'hotp' ? _parseInt(params, 'counter', min: 0) : null,
     );
   }
@@ -146,8 +156,10 @@ class OTPUri {
       final name = rawName.toLowerCase();
       if (!_parameterNames.contains(name)) continue;
 
-      for (final value in values.map((value) => value.trim())) {
-        if (value.isEmpty) continue;
+      for (final raw in values) {
+        // The issuer keeps its spaces, see parse.
+        final value = name == 'issuer' ? raw : raw.trim();
+        if (raw.trim().isEmpty) continue;
         if (result.putIfAbsent(name, () => value) != value) {
           throw FormatException('More than one "$name" parameter');
         }
@@ -190,7 +202,7 @@ class OTPUri {
       null || 'SHA1' => OTPAlgorithm.sha1,
       'SHA256' => OTPAlgorithm.sha256,
       'SHA512' => OTPAlgorithm.sha512,
-      _ => throw FormatException('Unsupported OTP algorithm: $value'),
+      _ => throw const FormatException('Unsupported "algorithm" parameter'),
     };
   }
 
@@ -207,10 +219,13 @@ class OTPUri {
     final value =
         RegExp(r'^[0-9]{1,16}$').hasMatch(text) ? int.parse(text) : -1;
     if (value < min || value > max) {
-      throw FormatException('Invalid "$name" parameter: $text');
+      throw FormatException('Invalid "$name" parameter');
     }
     return value;
   }
+
+  /// One year in seconds. Longer periods are a mistake in the URI.
+  static const _maxPeriod = 31536000;
 
   static const _badEncoding = 'Invalid percent encoding in the URI';
 

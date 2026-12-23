@@ -10,6 +10,7 @@ bool isSeparator(int codeUnit) =>
     codeUnit >= 0x09 && codeUnit <= 0x0d ||
     codeUnit == 0xa0 ||
     codeUnit == 0xad ||
+    codeUnit == 0x61c ||
     codeUnit >= 0x2000 && codeUnit <= 0x2015 ||
     codeUnit >= 0x2028 && codeUnit <= 0x202f ||
     codeUnit >= 0x205f && codeUnit <= 0x2069 ||

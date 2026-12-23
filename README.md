@@ -47,7 +47,9 @@ final uri = OTPUri(
 ).toString();
 ```
 
-Show `uri` as a QR code, and `secret` as text for people who cannot scan it. Store the secret encrypted, because you need the original to check codes. Keep two-factor login off for now.
+Show `uri` as a QR code, and `secret` as text for people who cannot scan it. Store the secret encrypted, because you need the original to check codes.
+
+Two-factor login stays off until step 2. If the account already uses it, ask for a current code before you create a new secret, and keep the old one until step 2 succeeds.
 
 ### 2. Confirm the app
 
@@ -61,23 +63,34 @@ If `step` is not null, turn two-factor login on and save `step` as the last used
 
 ### 3. Check a login
 
+Count the attempt before you look at the code, so many requests at once cannot get around the limit:
+
+```sql
+UPDATE users SET failures = failures + 1
+WHERE id = :id AND failures < 5
+```
+
+If this changed no row, stop here. Otherwise check the code:
+
 ```dart
 final step = TOTP(secret: secret).matchingStep(code, after: lastStep);
 if (step == null) return false; // wrong, expired, or already used
 ```
 
-Then save the step only if it is still newer than the stored one. Two requests with the same code can arrive at the same moment, and this lets only one of them in:
+Then save the step, but only if the stored one is older. Two requests with the same code can arrive at the same moment, and this lets only one of them in:
 
 ```sql
-UPDATE users SET last_step = :step
-WHERE id = :id AND last_step < :step
+UPDATE users SET last_step = :step, failures = 0
+WHERE id = :id AND (last_step IS NULL OR last_step < :step)
 ```
 
-The login is valid when this changed one row.
+The login is valid when this changed one row. For someone who is locked out, reset `failures` after a while or after a check by email.
 
 ### 4. Plan for a lost phone
 
-Give out a few single-use backup codes in step 2, and store only their hashes. Decide how support resets two-factor login before the first person asks.
+Give out a few backup codes in step 2. Make them long and random, and store only their hashes. They count toward the same limit, and a used one is deleted in one update that has to change one row, like the step above.
+
+Decide how support resets two-factor login before the first person asks.
 
 ## Authenticator app
 
@@ -95,7 +108,7 @@ print(totp.remainingAt(now));        // 22, for the countdown
 print(totp.expiresAt(now));          // when to show the next code
 ```
 
-`parse()` throws a `FormatException` for a value it cannot use, such as an unknown algorithm or `digits=eight`. A guess there would show wrong codes without any error. The message never contains the secret, so you can log it.
+`parse()` throws a `FormatException` for a value it cannot use, such as an unknown algorithm or `digits=eight`. A guess there would show wrong codes without any error. The message never repeats the input, so you can log it.
 
 `OTPUri.toString()` and `OTPUri.secret` do contain the secret.
 
@@ -107,7 +120,7 @@ A hardware token counts its button presses. Pass the next counter you expect, an
 final hotp = HOTP(secret: secret);
 final counter = hotp.matchingCounter(code, nextCounter, lookAhead: 5);
 
-if (counter != null) nextCounter = counter + 1; // save it like the step above
+if (counter != null) nextCounter = counter + 1; // save it like the step in 3
 ```
 
 ## Options
@@ -126,7 +139,7 @@ Codes are read the way people type them: `492039`, `492 039`, `492-039`, `۴۹۲
 
 ## Security
 
-- **Limit the attempts.** A 6-digit code has a million values. Count failures per account and across sessions, and slow down or lock after a few (RFC 4226, section 7.3).
+- **Limit the attempts.** A 6-digit code has a million values. Count per account and not per session (RFC 4226, section 7.3), as in step 3.
 - **Keep the window small.** Every extra step is one more code that a guess can hit.
 - **Protect the secret.** Store it encrypted, never log it, and treat the QR code like a password. An empty secret throws an `ArgumentError`.
 - **Compare steps, not text.** If you keep a list of used codes, store the step. The same code can be typed in many ways.
